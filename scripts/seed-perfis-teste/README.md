@@ -12,7 +12,6 @@ O script sobe a API se ela ainda nao estiver no ar (log em `/tmp/tiodaperua-back
 
 | Opcao | Efeito |
 |---|---|
-| `--simular-gps` | No fim, fica enviando a posicao da perua de SP a cada 15 s, movendo-a no mapa (Ctrl+C para parar). Sem isso, a posicao fica "desatualizada" no app depois de 45 s. |
 | `--so-perfis` | So cria as contas, sem viagens nem cenario. |
 
 Se a API ja estiver rodando em outro terminal, o script so roda as seeds. `GPS_CONSENT_VERSION` e `TERMS_VERSION` recebem `teste-codespace` quando nao estao definidas; se a API ja estava no ar sem `GPS_CONSENT_VERSION`, o cenario avisa e segue sem GPS.
@@ -23,36 +22,39 @@ Roda sobre as contas abaixo e deixa o app pronto para testar:
 
 | Conta | O que encontrar |
 |---|---|
-| `motorista.sp@...` | Documentos aprovados, viagens Manha ida/volta. **Viagem de hoje (manha-ida) em andamento**, com posicao de GPS. |
-| `responsavel.sp1@...` (Lucas e Sofia) | Card destacado: a casa dos dois e a proxima parada depois da Ana. Mapa ao vivo no "Acompanhar". Parada "Embarque de Lucas, Sofia" no app do motorista. |
-| `responsavel.sp2@...` (Ana Clara) | Ana e a proxima parada da viagem: "PROXIMO EVENTO DA VIAGEM" e horario estimado. |
-| `motorista.rj@...` | Viagens Manha e Tarde (ida/volta). **Manha-ida em andamento com os 3 alunos embarcados e sem GPS**; tarde-ida so preparada. |
-| `responsavel.rj1@...` (Gabriel, Laura, Mateus) | Luz "No veiculo", proxima interacao "chegada na escola" e **mapa alternativo em linha de metro** (sem localizacao). |
-| `responsavel.rj2@...` (Sofia e Davi) | Viagem da tarde "Aguardando inicio". |
-| `motorista.bh@...` / `responsavel.bh1@...` (Miguel) | Convite de transporte **pendente** para aceitar ou recusar. |
-| Todos os responsaveis | Notificacoes nao lidas (viagem iniciada, embarques, convites) para o popout do sino. |
-| ADMIN (`ADMIN_EMAIL`) | Documentos ja revisados; auditoria com as aprovacoes. |
+| `motorista.vinculado@...` (Paulo Roberto Gomes) | Vinculado aos dois colegios da Rua Frei João, com viagens a iniciar: **Manha ida** e **Manha volta**, cada uma com Odon Cavalcanti e Colegio Abaco. |
+| `motorista.sem.vinculo@...` (Anderson Rocha Mendes) | Documentos enviados para revisao (CNH, vistoria, licenciamento), sem vinculo com escolas e sem viagens. |
+| `responsavel.1@...` (Fernanda Souza Ribeiro) | Aluno Lucas na Odon Cavalcanti, sem vinculo com motoristas. |
+| `responsavel.2@...` (Marcelo Tavares Nogueira) | Sofia (Odon Cavalcanti) e Bruno (Colegio Abaco), ambos convidados e aceitos nas viagens do motorista vinculado. |
+| `responsavel.3@...` (Juliana Freitas Cardoso) | Heloisa (Odon Cavalcanti) e Miguel (Colegio Abaco), ambos convidados e aceitos nas viagens do motorista vinculado. |
+| ADMIN (`ADMIN_EMAIL`) | Documentos do motorista vinculado ja revisados. |
 
-As viagens de hoje usam a data do servidor. Em outro dia, rode o script de novo: ele prepara e inicia a viagem da nova data. Se a viagem de hoje ja tiver sido finalizada, ela e mantida como esta.
-
-Este diretorio recria, pela API, um conjunto de perfis de teste coerentes: cada escola, motorista, responsavel e dependente fica na mesma cidade.
+Este diretorio recria, pela API, cenarios coerentes em Sao Paulo: escolas, motorista e responsaveis ficam na mesma regiao (Ipiranga, perto da Fatec Ipiranga, R. Frei Joao, 59).
 
 ## O que e criado
 
-| Cidade | Escola | Motorista (veiculo) | Responsaveis (dependentes) |
-|---|---|---|---|
-| Sao Paulo/SP | Escola Municipal Monteiro Lobato (Pinheiros) | Carlos Eduardo Lima (Fiat Ducato, RTA2B34) | Fernanda Souza Ribeiro (2), Rodrigo Almeida Nunes (1) |
-| Rio de Janeiro/RJ | Escola Municipal Cecilia Meireles (Copacabana) | Paulo Roberto Gomes (Mercedes-Benz Sprinter, BRA2E19) | Juliana Martins Pereira (3), Marcelo Teixeira Batista (2) |
-| Belo Horizonte/MG | Escola Municipal Professora Helena Antipoff (Funcionarios) | Anderson Rocha Mendes (Renault Master, FGH3I45) | Patricia Lopes Vieira (1) |
+Escolas (ambas a no maximo 1 km da Fatec Ipiranga):
 
-Total: 3 escolas, 3 motoristas, 5 responsaveis e 9 dependentes. Cada motorista ja fica com o vinculo escola-motorista aceito.
+| Escola | Endereco | CNPJ ficticio |
+|---|---|---|
+| Escola Estadual Professor Odon Cavalcanti | CEP 04278-060 (aprox. 665 m) | 15.881.399/0001-34 |
+| Colegio Abaco | Av. Presidente Tancredo Neves, 180 (aprox. 440 m) | 86.987.973/0001-81 |
+
+Motoristas (endereco operacional: R. Frei Joao, 59):
+
+| Motorista | Veiculo | Vinculos escolares |
+|---|---|---|
+| Paulo Roberto Gomes | Mercedes-Benz Sprinter | Odon Cavalcanti e Colegio Abaco (aceitos) |
+| Anderson Rocha Mendes | Renault Master | Nenhum |
+
+Responsaveis e dependentes: 3 responsaveis e 5 alunos, conforme a tabela de cenario acima. Apenas Sofia, Bruno, Heloisa e Miguel estao nas viagens a iniciar do motorista vinculado; Lucas nao tem vinculo com motoristas.
 
 Credenciais (senha igual para todas, definida em `dados.json`). O seed grava a lista completa em `scripts/seed-perfis-teste/credenciais.txt`, que esta no `.gitignore`:
 
-- Senha: `Teste@TioDaPerua2026`
-- Escolas: `escola-sp@teste.tiodaperua.com.br`, `escola-rj@...`, `escola-bh@...`
-- Motoristas: `motorista.sp@teste.tiodaperua.com.br`, `motorista.rj@...`, `motorista.bh@...`
-- Responsaveis: `responsavel.sp1@...`, `responsavel.sp2@...`, `responsavel.rj1@...`, `responsavel.rj2@...`, `responsavel.bh1@...` (dominio `teste.tiodaperua.com.br`)
+- Senha: campo `senhaPadrao` em `dados.json`
+- Escolas: `escola-odon@teste.tiodaperua.com.br`, `escola-abaco@teste.tiodaperua.com.br`
+- Motoristas: `motorista.vinculado@teste.tiodaperua.com.br`, `motorista.sem.vinculo@teste.tiodaperua.com.br`
+- Responsaveis: `responsavel.1@...`, `responsavel.2@...`, `responsavel.3@...` (dominio `teste.tiodaperua.com.br`)
 
 ## Arquivos
 

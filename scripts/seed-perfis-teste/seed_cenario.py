@@ -1,26 +1,18 @@
 #!/usr/bin/env python3
-"""Monta um cenário de uso sobre os perfis criados por seed_perfis.py, para testar o app sem cadastrar nada à mão.
+"""Monta o cenário de uso sobre os perfis criados por seed_perfis.py, para testar o app sem cadastrar nada à mão.
 
 O que faz (pode rodar várias vezes; o que já existe é reaproveitado):
-  1. Documentos dos motoristas (CNH, vistoria, licenciamento) enviados e aprovados pelo ADMIN
+  1. Documentos do motorista vinculado (CNH, vistoria, licenciamento) enviados e aprovados pelo ADMIN
      (precisa de ADMIN_EMAIL e ADMIN_PASSWORD no ambiente; sem eles, só envia).
-  2. Viagens de ida e volta de cada motorista, nos turnos dos alunos da escola dele.
-  3. Convites do motorista aceitos pelos responsáveis. Exceção: BH fica com o convite PENDENTE.
+  2. Viagens da manhã (ida e volta) do motorista vinculado, com as duas escolas. Ficam a iniciar.
+  3. Convites para os alunos marcados com naViagem, aceitos pelos responsáveis.
   4. Consentimento de GPS do motorista e dos responsáveis (precisa de GPS_CONSENT_VERSION no backend).
-  5. Viagens de hoje:
-     - SP manhã-ida EM ANDAMENTO, com uma posição de GPS (mapa ao vivo);
-     - RJ manhã-ida EM ANDAMENTO, alunos já embarcados e SEM posição (mapa alternativo em linha de metrô);
-     - RJ tarde-ida só PREPARADA ("Aguardando início").
-
-Com --simular-gps, depois do cenário fica enviando a posição da perua de SP a cada 15 s (Ctrl+C para parar).
 """
 import argparse
 import json
-import math
 import os
 import sys
-import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,21 +21,7 @@ from seed_perfis import ARQUIVO_DADOS, URL_PADRAO, Api, ErroSeed  # noqa: E402
 HOJE = date.today()
 
 # RENAVAM fictício (11 dígitos) por motorista, só para o licenciamento.
-RENAVAM = {"motorista-sp": "01234567890", "motorista-rj": "09876543210", "motorista-bh": "05555555555"}
-
-# Coordenadas aproximadas do bairro do motorista de SP (Pinheiros), usadas na posição de teste.
-POSICAO_SP = (-23.56160, -46.68790)
-
-# Cenário de hoje por motorista: quais viagens preparar/iniciar e o que fazer com os alunos.
-CENARIO_HOJE = {
-    "motorista-sp": {"MANHA_IDA": {"iniciar": True, "gps": True, "embarcar": False}},
-    "motorista-rj": {
-        "MANHA_IDA": {"iniciar": True, "gps": False, "embarcar": True},
-        "TARDE_IDA": {"iniciar": False},
-    },
-}
-# Motoristas cujos convites ficam pendentes (para testar convite e popout de notificações).
-CONVITE_PENDENTE = {"motorista-bh"}
+RENAVAM = {"motorista-vinculado": "01234567897", "motorista-sem-vinculo": "09876543216"}
 
 
 def log(msg):
@@ -58,6 +36,11 @@ def turnos(periodoAluno):
     """Turno do aluno (MANHA_IDA -> MANHA) vira as viagens de ida e de volta desse turno."""
     turno = periodoAluno.split("_")[0]
     return [f"{turno}_IDA", f"{turno}_VOLTA"]
+
+
+def naViagem(motorista, dependente):
+    """Aluno entra nas viagens do motorista só se estiver marcado e a escola dele for vinculada ao motorista."""
+    return dependente.get("naViagem", False) and dependente["escolaRef"] in motorista["escolasRefs"]
 
 
 class Cenario:
@@ -93,7 +76,7 @@ class Cenario:
             "VISTORIA": {"tipo": "VISTORIA", "numero": f"VIST-{motorista['veiculo']['placa']}",
                          "dataRealizacao": str(HOJE - timedelta(days=30)),
                          "dataValidade": str(HOJE + timedelta(days=335))},
-            "LICENCIAMENTO": {"tipo": "LICENCIAMENTO", "numero": RENAVAM.get(motorista["ref"], "01234567890"),
+            "LICENCIAMENTO": {"tipo": "LICENCIAMENTO", "numero": RENAVAM[motorista["ref"]],
                               "dataValidade": str(HOJE + timedelta(days=365))},
         }
         for tipo, corpo in pedidos.items():
@@ -117,10 +100,9 @@ class Cenario:
     def viagens(self, motorista):
         token, perfil = self.entrar(motorista["email"])
         mid = perfil["id"]
-        _, perfilEscola = self.entrar(self.emailEscola(motorista["escolaRef"]))
-        alunos = [d for r in self.dados["responsaveis"] for d in r["dependentes"]
-                  if d["escolaRef"] == motorista["escolaRef"]]
-        periodos = sorted({p for a in alunos for p in turnos(a["periodo"])})
+        escolasIds = [self.entrar(self.emailEscola(ref))[1]["id"] for ref in motorista["escolasRefs"]]
+        periodos = sorted({p for r in self.dados["responsaveis"] for d in r["dependentes"]
+                           if naViagem(motorista, d) for p in turnos(d["periodo"])})
         existentes = {v["periodo"]: v for v in (self.api.exigir("GET", f"/Viagem/ListarViagens/{mid}", token=token) or [])
                       if v.get("ativo") is not False}
         resultado = {}
@@ -128,19 +110,20 @@ class Cenario:
             if periodo in existentes:
                 resultado[periodo] = existentes[periodo]["id"]
                 continue
+            escolas = [{"id": escolaId, "nome": None} for escolaId in escolasIds]
+            # A volta sai ao meio-dia no cenário; a ida mantém o padrão da manhã (07:00).
+            horario = "12:00" if periodo.endswith("_VOLTA") else None
             criada = self.api.exigir("POST", f"/Viagem/CriarViagem/{mid}",
-                                     {"periodo": periodo, "escolas": [{"id": perfilEscola["id"], "nome": None}]},
-                                     token=token)
+                                     {"periodo": periodo, "escolas": escolas, "horarioPartida": horario}, token=token)
             resultado[periodo] = criada["id"]
-            log(f"    Viagem {periodo} criada (id {criada['id']})")
+            log(f"    Viagem {periodo} criada com {len(escolas)} escola(s), saida {criada.get('horarioPartida')} (id {criada['id']})")
         return resultado
 
     # ------------------------------------------------------------------ 3. convites
     def convites(self, motorista, viagensIds):
         tokenMot, _ = self.entrar(motorista["email"])
-        pendente = motorista["ref"] in CONVITE_PENDENTE
         for responsavel in self.dados["responsaveis"]:
-            meus = [d for d in responsavel["dependentes"] if d["escolaRef"] == motorista["escolaRef"]]
+            meus = [d for d in responsavel["dependentes"] if naViagem(motorista, d)]
             if not meus:
                 continue
             tokenResp, perfilResp = self.entrar(responsavel["email"])
@@ -152,12 +135,9 @@ class Cenario:
                     aviso(f"Aluno {dep['nome']} não encontrado no perfil de {responsavel['email']}")
                     continue
                 for periodo in turnos(dep["periodo"]):
-                    if pendente and periodo.endswith("VOLTA"):
-                        continue  # um convite pendente basta para o teste
-                    self.convite(tokenMot, tokenResp, perfilResp["id"], viagensIds[periodo], depId, dep["nome"],
-                                 periodo, aceitar=not pendente)
+                    self.convite(tokenMot, tokenResp, perfilResp["id"], viagensIds[periodo], depId, dep["nome"], periodo)
 
-    def convite(self, tokenMot, tokenResp, respId, viagemId, depId, nome, periodo, aceitar):
+    def convite(self, tokenMot, tokenResp, respId, viagemId, depId, nome, periodo):
         solicitacoes = self.api.exigir("GET", f"/Responsavel/ListarSolicitacoes/{respId}", token=tokenResp) or []
         daViagem = [s for s in solicitacoes if s.get("viagemId") == viagemId and s.get("dependenteId") == depId]
         if any(s.get("aceito") and not s.get("dataFim") for s in daViagem):
@@ -170,9 +150,6 @@ class Cenario:
                 return
             aberta = resp
             log(f"    Convite enviado: {nome} ({periodo})")
-        if not aceitar:
-            log(f"    Convite de {nome} ({periodo}) deixado PENDENTE para teste")
-            return
         status, resp = self.api.chamar("POST", f"/Responsavel/ResponderSolicitacao/{aberta['id']}",
                                        {"aceito": True, "compartilhamentoAutorizado": True}, token=tokenResp)
         if status in (200, 201):
@@ -204,79 +181,10 @@ class Cenario:
             aviso(f"Consentimento de {quem} não registrado: {status} {resp}")
         return True
 
-    # ------------------------------------------------------------------ 5. viagens de hoje
-    def hoje(self, motorista, viagensIds, gpsDisponivel):
-        plano = CENARIO_HOJE.get(motorista["ref"])
-        if not plano:
-            return None
-        token, _ = self.entrar(motorista["email"])
-        execucaoGps = None
-        for periodo, opcoes in plano.items():
-            viagemId = viagensIds.get(periodo)
-            if not viagemId:
-                continue
-            dia = self.api.exigir("POST", f"/Viagem/PrepararViagemDia/{viagemId}", {"data": str(HOJE)}, token=token)
-            vdId = dia["id"]
-            log(f"    {periodo} de hoje preparada (execução {vdId}, {dia['status']})")
-            if not opcoes.get("iniciar"):
-                continue
-            if dia["status"] == "PLANEJADA":
-                status, resp = self.api.chamar("PUT", "/Viagem/AlterarStatusViagemDia",
-                                               {"idViagemDia": vdId, "novoStatus": "EM_ANDAMENTO"}, token=token)
-                if status != 200:
-                    pront = self.api.chamar("GET", f"/Viagem/Prontidao/{viagemId}", token=token)[1]
-                    aviso(f"Não foi possível iniciar {periodo}: {status} {resp}. Prontidão: {pront}")
-                    continue
-                log(f"    {periodo} INICIADA")
-            elif dia["status"] != "EM_ANDAMENTO":
-                log(f"    {periodo} de hoje já está {dia['status']}; nada a fazer")
-                continue
-            if opcoes.get("embarcar"):
-                paradas = self.api.exigir("GET", f"/Viagem/BuscarParadasViagemDia/{vdId}", token=token) or []
-                vistos = set()
-                for parada in paradas:
-                    for aluno in parada.get("listaDependentes") or []:
-                        # O aluno aparece na parada de embarque e na de desembarque; registra uma vez só.
-                        if aluno["id"] in vistos:
-                            continue
-                        vistos.add(aluno["id"])
-                        if aluno.get("statusEmbarque") == "ESPERANDO":
-                            self.api.exigir("PUT", "/Viagem/AlterarStatusPresenca",
-                                            {"idViagemDia": vdId, "idDependente": aluno["id"], "novoStatus": "EMBARCADO"},
-                                            token=token)
-                            log(f"      {aluno['nomeDependente']} EMBARCOU")
-            if opcoes.get("gps") and gpsDisponivel:
-                self.posicao(motorista["email"], vdId, 0)
-                execucaoGps = (motorista["email"], vdId)
-        return execucaoGps
-
-    def posicao(self, email, vdId, passo):
-        token, _ = self.entrar(email)
-        # Pequeno deslocamento circular para a perua "andar" no mapa.
-        lat = POSICAO_SP[0] + 0.0015 * math.sin(passo / 6)
-        lon = POSICAO_SP[1] + 0.0015 * math.cos(passo / 6)
-        corpo = {"idViagemDia": vdId, "latitude": round(lat, 5), "longitude": round(lon, 5),
-                 "instanteDispositivo": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
-        status, resp = self.api.chamar("PUT", "/Viagem/Localizacao", corpo, token=token)
-        if status == 401:
-            # O token de acesso dura 15 minutos: entra de novo e tenta mais uma vez.
-            self.tokens.pop(email, None)
-            token, _ = self.entrar(email)
-            status, resp = self.api.chamar("PUT", "/Viagem/Localizacao", corpo, token=token)
-        if status == 200:
-            log(f"    Posição enviada ({corpo['latitude']}, {corpo['longitude']})")
-        elif status == 409 and "15 segundos" in str(resp):
-            pass
-        else:
-            aviso(f"Posição não enviada: {status} {resp}")
-
-
 def principal():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--url", default=None, help=f"Base da API (padrão: TIO_API_URL ou {URL_PADRAO})")
     parser.add_argument("--dados", default=str(ARQUIVO_DADOS), help="Arquivo JSON com os perfis")
-    parser.add_argument("--simular-gps", action="store_true",
-                        help="Depois do cenário, envia a posição da perua de SP a cada 15 s até Ctrl+C")
     args = parser.parse_args()
 
     base = args.url or os.environ.get("TIO_API_URL", URL_PADRAO)
@@ -303,41 +211,21 @@ def principal():
         else:
             aviso("ADMIN_EMAIL/ADMIN_PASSWORD não definidos; documentos ficarão em análise.")
 
-        viagensPorMotorista = {}
         for motorista in dados["motoristas"]:
             log(f"Motorista {motorista['nome']}:")
             cenario.documentos(motorista, tokenAdmin)
-            viagensPorMotorista[motorista["ref"]] = cenario.viagens(motorista)
-            cenario.convites(motorista, viagensPorMotorista[motorista["ref"]])
+            viagensIds = cenario.viagens(motorista)
+            if viagensIds:
+                cenario.convites(motorista, viagensIds)
 
         log("GPS:")
-        gpsDisponivel = cenario.consentimentos()
-
-        log("Viagens de hoje:")
-        execucaoGps = None
-        for motorista in dados["motoristas"]:
-            resultado = cenario.hoje(motorista, viagensPorMotorista[motorista["ref"]], gpsDisponivel)
-            execucaoGps = execucaoGps or resultado
+        cenario.consentimentos()
     except ErroSeed as erro:
         print(f"\nFalha: {erro}", file=sys.stderr)
         print("Corrija a causa e rode de novo: o que já foi criado é reaproveitado.", file=sys.stderr)
         return 2
 
     log("\nCenário pronto. Contas e senha em scripts/seed-perfis-teste/credenciais.txt.")
-    if args.simular_gps:
-        if not execucaoGps:
-            aviso("Sem viagem de SP em andamento com GPS; nada para simular.")
-            return 0
-        email, vdId = execucaoGps
-        log("Simulando GPS da perua de SP a cada 15 s (Ctrl+C para parar)...")
-        passo = 1
-        try:
-            while True:
-                time.sleep(16)
-                cenario.posicao(email, vdId, passo)
-                passo += 1
-        except KeyboardInterrupt:
-            log("Simulação encerrada.")
     return 0
 
 

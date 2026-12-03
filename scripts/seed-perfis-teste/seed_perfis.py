@@ -211,9 +211,9 @@ def principal():
             motoristaId, motoristaToken, criado = garantirMotorista(api, dados, motorista, senha, log)
             motoristasIds[motorista["ref"]] = motoristaId
             if criado:
-                escola = next(e for e in dados["escolas"] if e["ref"] == motorista["escolaRef"])
-                escolaToken, _ = api.entrar(f"{escola['ref']}@{dados['dominioEmail']}", senha)
-                vincularMotoristaEscola(api, escolaToken, motoristaToken, motoristaId, log)
+                for escolaRef in motorista["escolasRefs"]:
+                    escolaToken, _ = api.entrar(f"{escolaRef}@{dados['dominioEmail']}", senha)
+                    vincularMotoristaEscola(api, escolaToken, motoristaToken, motoristaId, log)
 
         log("Responsaveis e dependentes:")
         for responsavel in dados["responsaveis"]:

@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Prepara o ambiente de teste no Codespace do backend: sobe a API (se ainda não estiver no ar),
-# cria os perfis de teste e monta o cenário de uso (viagens, vínculos, documentos, GPS e viagens de hoje).
+# cria os perfis de teste e monta o cenário de uso (viagens a iniciar, convites, documentos e GPS).
 #
 # Uso (na raiz do repositório do backend):
 #   bash scripts/preparar-ambiente-teste.sh                # sobe a API se precisar e cria tudo
-#   bash scripts/preparar-ambiente-teste.sh --simular-gps  # idem e, no fim, fica movendo a perua de SP no mapa
 #   bash scripts/preparar-ambiente-teste.sh --so-perfis    # só as contas (sem viagens nem cenário)
 #
 # Pode rodar quantas vezes quiser: o que já existe é reaproveitado.
@@ -15,12 +14,10 @@ SEED="$RAIZ/scripts/seed-perfis-teste"
 API_URL="${TIO_API_URL:-http://localhost:8080/TioDaPerua/api}"
 LOG_BACKEND="${LOG_BACKEND:-/tmp/tiodaperua-backend.log}"
 SO_PERFIS=0
-ARGS_CENARIO=()
 for arg in "$@"; do
   case "$arg" in
     --so-perfis) SO_PERFIS=1 ;;
-    --simular-gps) ARGS_CENARIO+=("--simular-gps") ;;
-    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,8p' "$0"; exit 0 ;;
     *) echo "Opção desconhecida: $arg" >&2; exit 1 ;;
   esac
 done
@@ -93,8 +90,8 @@ if [[ "$SO_PERFIS" -eq 1 ]]; then
   exit 0
 fi
 
-passo "Montando o cenário de uso (documentos, viagens, vínculos, GPS e viagens de hoje)"
-python3 "$SEED/seed_cenario.py" --url "$API_URL" "${ARGS_CENARIO[@]}"
+passo "Montando o cenário de uso (documentos, viagens a iniciar, convites e GPS)"
+python3 "$SEED/seed_cenario.py" --url "$API_URL"
 
 passo "Pronto"
 echo "Credenciais: $SEED/credenciais.txt"
